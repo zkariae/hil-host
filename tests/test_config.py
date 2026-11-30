@@ -9,18 +9,22 @@ ConfigError names the file and the key:
     names read by command_names;
   - the optional keys: build_id null, no command_names, the project keys of
     the bench file, delays of 0, each form of expected_build;
+  - the run_options key: absent, null, relative or absolute, and refused;
   - the refused configuration and bench files, one key at a time;
-  - a toy protocol registered by a test, and expand() of {python} and {ids}.
+  - a toy protocol registered by a test, and expand() of {python} and {ids};
+  - files that once ended in a Python error: not UTF-8, unknown keys of
+    several types, a family kind that is not a text.
 
 Not tested here: the folders and plans of the families (tests of suites.py),
-the content of the catalogue (tests of catalog.py) and the serial port
-(tests/test_link.py).
+the content of the catalogue (tests of catalog.py) and of the run options
+file (tests of run_options.py), and the serial port (tests/test_link.py).
 
-Version: 1.0
-Date: 20/11/2026
+Version: 1.1
+Date: 30/11/2026
 Author: Z. BEN-AKKA
 History:
   1.0  20/11/2026  Initial version.
+  1.1  30/11/2026  run_options key; files that are not UTF-8, unknown keys of several types and a list as a kind.
 """
 
 import re
@@ -248,3 +252,89 @@ def test_file_not_a_mapping(tmp_path):
     path.write_text("- a list\n", encoding="utf-8")
     with pytest.raises(ConfigError, match="not a mapping"):
         load(path)
+
+
+# Run options
+
+def test_example_without_run_options(tmp_path):
+    assert load(write_config(tmp_path, lambda data: data.pop("run_options", None))).run_options is None
+
+
+def test_run_options_null(tmp_path):
+    assert load(write_config(tmp_path, lambda data: data.update(run_options=None))).run_options is None
+
+
+def test_run_options_relative_to_root(tmp_path):
+    config = load(write_config(tmp_path, lambda data: data.update(run_options="examples/commands.yaml")))
+    assert config.run_options == ROOT / "examples" / "commands.yaml"
+
+
+def test_run_options_absolute(tmp_path):
+    options = tmp_path / "run_options.yaml"
+    options.write_text("not read here\n", encoding="utf-8")
+    assert load(write_config(tmp_path, lambda data: data.update(run_options=str(options)))).run_options == options
+
+
+@pytest.mark.parametrize("value, message", [
+    ("", "must be a non-empty text"),
+    (5, "must be a non-empty text"),
+    (["run_options.yaml"], "must be a non-empty text"),
+    (False, "must be a non-empty text"),
+    ("examples/absent.yaml", f"{ROOT / 'examples' / 'absent.yaml'} is not a file"),
+    ("examples", f"{ROOT / 'examples'} is not a file"),
+], ids=["empty", "number", "list", "false", "absent-file", "folder"])
+def test_run_options_refused(tmp_path, value, message):
+    with pytest.raises(ConfigError) as caught:
+        load(write_config(tmp_path, lambda data: data.update(run_options=value)))
+    assert str(caught.value) == f"hil_host.yaml: run_options {message}"
+
+
+# Files that once ended in a Python error
+
+NOT_UTF8 = b"\xff\xfe: 1\n"
+
+
+def test_configuration_not_utf8(tmp_path):
+    path = tmp_path / "hil_host.yaml"
+    path.write_bytes(NOT_UTF8)
+    with pytest.raises(ConfigError) as caught:
+        load(path)
+    assert str(caught.value).startswith(f"{path.resolve()}: ") and "utf-8" in str(caught.value)
+
+
+def test_bench_file_not_utf8(tmp_path):
+    path = tmp_path / "bench.yaml"
+    path.write_bytes(NOT_UTF8)
+    with pytest.raises(ConfigError) as caught:
+        load_bench(path)
+    assert str(caught.value).startswith(f"{path.resolve()}: ") and "utf-8" in str(caught.value)
+
+
+def test_bench_file_not_utf8_through_the_configuration(tmp_path):
+    bench = tmp_path / "other_bench.yaml"
+    bench.write_bytes(NOT_UTF8)
+    with pytest.raises(ConfigError) as caught:
+        load(write_config(tmp_path, lambda data: data.update(bench=str(bench))))
+    assert str(caught.value).startswith(f"{bench.resolve()}: ") and "utf-8" in str(caught.value)
+
+
+MIXED = {1: "x", "zz": "y"}  # Keys of two types: the number comes first, as a text
+
+
+@pytest.mark.parametrize("change, key", [
+    (lambda d: d.update(MIXED), "1"),
+    (lambda d: d["image"].update(MIXED), "image.1"),
+    (lambda d: d["families"][0].update(MIXED), "families.pytest.1"),
+    (lambda d: script_family(d)["plan"].update(MIXED), "families.lamp.plan.1"),
+], ids=["top", "image", "family", "plan"])
+def test_unknown_keys_of_several_types(tmp_path, change, key):
+    with pytest.raises(ConfigError) as caught:
+        load(write_config(tmp_path, change))
+    assert str(caught.value) == f"hil_host.yaml: {key} is not a known key"
+
+
+@pytest.mark.parametrize("kind", [["pytest"], {"pytest": "x"}], ids=["list", "mapping"])
+def test_kind_not_a_text(tmp_path, kind):
+    with pytest.raises(ConfigError) as caught:
+        load(write_config(tmp_path, lambda data: data["families"][0].update(kind=kind)))
+    assert str(caught.value) == "hil_host.yaml: families.pytest.kind must be one of pytest, script, scenario"
