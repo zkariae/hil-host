@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: MIT
+# ****************************
+# \file       examples/run_options.yaml
+# \brief      Example run options: environment variables that the pytest tests of a fake bench read.
+#
+# \author     Z. BEN-AKKA
+# \version    1.0
+# \date       30/11/2026
+#
+# \details
+#   Each entry is one environment variable of a pytest run. The project
+#   configuration (hil_host.yaml) names this file with its run_options key;
+#   the TUI builds the Options window of its Tests tab from it and passes the
+#   chosen values to the run. No code of hil-host names a variable: a new
+#   option needs an entry here and a project test that reads the variable,
+#   nothing else. The example tests do not read these two variables; a
+#   project test reads its own options.
+#
+#   Fields of every option: type, label (field name in the window), help
+#   (one line under it). By type:
+#     bool    sent as 1 when ticked, not sent otherwise.
+#     choice  values_from: {file, key} names a mapping of a YAML file of
+#             the folder of this file; its keys are the values, and the
+#             aliases of an entry ({aliases: [...]}) are accepted too, case
+#             ignored. other: {pattern, hint}, optional, also accepts a
+#             typed text that matches the pattern. default: one of the
+#             values.
+#     int     min, max: whole numbers, 0 <= min <= max; empty by default.
+#   A value equal to its default is not sent: the test then uses its own.
+#   Variables already set when the TUI starts give the first values, when
+#   they are valid.
+#
+# \section run_options_yaml_version_history Version history
+# | Version | Date       | Author      | Description      |
+# |:-------:|:----------:|:------------|:-----------------|
+# | 1.0     | 30/11/2026 | Z. BEN-AKKA | Initial version, after tests/host/config/run_options.yaml 1.0 of stm32f7508-dk-baremetal. |
+# ****************************
+
+schema_version: 1
+
+options:
+  LAMP_EXTRA:
+    type: bool
+    label: Slow lamp tests
+    help: Also runs the slow lamp tests.
+
+  LAMP_REPEAT:
+    type: int
+    label: Repetitions
+    help: "Times each lamp test is repeated. Empty: once."
+    min: 1
+    max: 20
